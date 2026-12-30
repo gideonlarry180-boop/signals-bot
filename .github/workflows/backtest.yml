@@ -1,0 +1,13 @@
+name: backtest
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 backtest.py
+        env:
+          TD_KEY: ${{ secrets.TD_KEY }}
