@@ -20,7 +20,7 @@ def history(symbol, interval, minutes, pages):
             print(symbol, interval, "stopped:", body.get("message"))
             break
         for v in body["values"]:
-            start = datetime.strptime(v["datetime"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+            start = datetime.fromisoformat(v["datetime"]).replace(tzinfo=timezone.utc)  # daily bars have no time
             rows[start] = {k: float(v[k]) for k in ("open", "high", "low", "close")} | {"end": start + timedelta(minutes=minutes)}
         end = body["values"][-1]["datetime"]
     return [rows[k] for k in sorted(rows)]
