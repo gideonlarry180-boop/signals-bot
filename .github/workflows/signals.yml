@@ -1,7 +1,8 @@
 name: signals
 on:
   schedule:
-    - cron: "2,17,32,47 * * * *"
+    - cron: "2-59/5 * * * *"
+    - cron: "24 * * * *"
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,3 +17,4 @@ jobs:
           CHAT_ID: ${{ secrets.CHAT_ID }}
           TD_KEY: ${{ secrets.TD_KEY }}
           TEST: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+          STATUS: ${{ github.event.schedule == '24 * * * *' && '1' || '0' }}
