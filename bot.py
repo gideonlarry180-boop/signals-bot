@@ -141,7 +141,7 @@ def main():
     now = datetime.now(timezone.utc)
     report = []
     events = news()
-    hourly = secret("STATUS") == "1"
+    hourly = not test and 25 <= now.minute < 30  # one 5-minute run per hour
     for symbol, (start, stop_hour) in PAIRS.items():
         in_hours = start <= now.hour < stop_hour and (now.weekday() < 5 or symbol == "BTC/USD")
         if not (test or in_hours):
@@ -159,7 +159,6 @@ def main():
             continue
         if hourly:
             report.append(status(symbol, h1, m5[-1]["close"]))
-            continue
         # ignore old candles so a signal is not stale
         if now - m5[-1]["end"] >= timedelta(minutes=5):
             continue
