@@ -1,6 +1,11 @@
 name: backtest
 on:
   workflow_dispatch:
+    inputs:
+      script:
+        type: choice
+        options: [backtest.py, research.py]
+        default: backtest.py
 permissions:
   contents: read
 jobs:
@@ -8,6 +13,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python3 backtest.py
+      - run: python3 ${{ inputs.script }}
         env:
           TD_KEY: ${{ secrets.TD_KEY }}

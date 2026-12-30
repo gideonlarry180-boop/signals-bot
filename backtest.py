@@ -49,42 +49,47 @@ def report(name, trades):
           f"total {sum(trades):+7.1f}R  (1st half {sum(trades[:half]):+.1f}, 2nd half {sum(trades[half:]):+.1f})")
 
 
-for symbol, (first, last) in bot.PAIRS.items():
-    cache.clear()
-    h1 = history(symbol, "1h", 60, 1)
-    m5 = history(symbol, "5min", 5, 4)
-    ends = [c["end"] for c in h1]
-    results, free = {}, {}
-    for i in range(200, len(m5)):
-        t = m5[i]["end"]
-        if not (first <= t.hour < last and (t.weekday() < 5 or symbol == "BTC/USD")):
-            continue
-        j = bisect.bisect_right(ends, t)
-        if j < 200:
-            continue
-        window = h1[j - 200:j]
-        s = bot.signal(window, m5[i - 199:i + 1])
-        if not s:
-            continue
-        kind, side, entry, sl, tp = s
-        d, risk = (1 if side == "BUY" else -1), abs(entry - sl)
-        names = [kind.split()[0]]
-        if kind == "ZONE" and side == bot.trend(window):
-            names.append("ZONE with H1 trend")
-        for name in names:
-            if i <= free.get(name, 0) or risk <= 0:
-                continue
-            for k in range(i + 1, len(m5)):
-                c = m5[k]
-                if (c["low"] <= sl) if d == 1 else (c["high"] >= sl):  # stop counted first
-                    r = -1.0
-                elif (c["high"] >= tp) if d == 1 else (c["low"] <= tp):
-                    r = bot.REWARD
-                else:
-                    continue
-                results.setdefault(name, []).append(r - COST[symbol] / risk)
-                free[name] = k
-                break
-    print(f"{symbol}  {m5[0]['end']:%d %b} to {m5[-1]['end']:%d %b %Y}" if m5 else f"{symbol} no data")
-    for name in ("ZONE", "ZONE with H1 trend", "TREND"):
-        report(name, results.get(name, []))
+def main():
+  for symbol, (first, last) in bot.PAIRS.items():
+      cache.clear()
+      h1 = history(symbol, "1h", 60, 1)
+      m5 = history(symbol, "5min", 5, 4)
+      ends = [c["end"] for c in h1]
+      results, free = {}, {}
+      for i in range(200, len(m5)):
+          t = m5[i]["end"]
+          if not (first <= t.hour < last and (t.weekday() < 5 or symbol == "BTC/USD")):
+              continue
+          j = bisect.bisect_right(ends, t)
+          if j < 200:
+              continue
+          window = h1[j - 200:j]
+          s = bot.signal(window, m5[i - 199:i + 1])
+          if not s:
+              continue
+          kind, side, entry, sl, tp = s
+          d, risk = (1 if side == "BUY" else -1), abs(entry - sl)
+          names = [kind.split()[0]]
+          if kind == "ZONE" and side == bot.trend(window):
+              names.append("ZONE with H1 trend")
+          for name in names:
+              if i <= free.get(name, 0) or risk <= 0:
+                  continue
+              for k in range(i + 1, len(m5)):
+                  c = m5[k]
+                  if (c["low"] <= sl) if d == 1 else (c["high"] >= sl):  # stop counted first
+                      r = -1.0
+                  elif (c["high"] >= tp) if d == 1 else (c["low"] <= tp):
+                      r = bot.REWARD
+                  else:
+                      continue
+                  results.setdefault(name, []).append(r - COST[symbol] / risk)
+                  free[name] = k
+                  break
+      print(f"{symbol}  {m5[0]['end']:%d %b} to {m5[-1]['end']:%d %b %Y}" if m5 else f"{symbol} no data")
+      for name in ("ZONE", "ZONE with H1 trend", "TREND"):
+          report(name, results.get(name, []))
+
+
+if __name__ == "__main__":
+    main()
