@@ -5,7 +5,7 @@ import bot
 import backtest  # caches bot.zones and provides history() and COST
 
 START = datetime(2026, 1, 1, tzinfo=timezone.utc)
-PAGES = {"XAU/USD": 5, "EUR/USD": 6, "BTC/USD": 8}
+PAGES = {"XAU/USD": 7, "EUR/USD": 7, "BTC/USD": 8}
 
 
 def report(name, trades):
