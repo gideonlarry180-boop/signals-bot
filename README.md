@@ -6,18 +6,14 @@ Sends supply and demand trade signals to Telegram. It does not place trades.
 A cron-job.org job starts the `signals` workflow every 5 minutes with `mode=auto`.
 Pressing **Run workflow** by hand (mode `test`) sends a "Bot connected" check.
 
-## Pairs and hours (Ghana time)
-| Pair | Hours | Days |
+## Rules (Ghana time)
+| Pair | Rule | When |
 |---|---|---|
-| XAUUSD | 07:00-17:00 | Mon-Fri |
-| EURUSD | 07:00-16:00 | Mon-Fri |
-| BTCUSD | 12:00-21:00 | Every day |
+| XAUUSD | H1 supply/demand zone, M15 engulfing, with H1 trend only | 07:00-17:00 Mon-Fri, paused around news |
+| EURUSD | First H1 close outside the 00:00-07:00 range; stop other side, target 2R | signals 08:00-12:00, close by 17:00 |
+| BTCUSD | 50-day momentum on daily candles, stop 2x ATR, exit on stop, reverse on direction change | checked 00:05 daily |
 
-## Messages
-- **ZONE signal:** M5 engulfing candle at an H1 supply or demand zone.
-- **TREND signal (higher risk):** M5 pullback in the direction of the H1 trend.
-- **Hourly update:** about :25 past each hour: price, trend, zones, news within 2 hours.
-- Signals pause 30 minutes before and after high-impact news.
+Hourly updates run 07:00-21:00 (BTC status at 07, 12 and 18). These rules are weak or unproven: demo only.
 
 ## Upkeep
 - Secrets needed: `TELEGRAM_TOKEN`, `CHAT_ID`, `TD_KEY`.

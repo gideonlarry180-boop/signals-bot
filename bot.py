@@ -1,5 +1,6 @@
 import json, os, time, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
+from btc_rule import replay
 
 # Trading hours in UTC (same as Ghana time). Edit if you like.
 PAIRS = {"XAU/USD": (7, 17), "EUR/USD": (7, 16), "BTC/USD": (12, 21)}
@@ -30,7 +31,7 @@ def candles(symbol, interval, minutes):
     now = datetime.now(timezone.utc)
     out = []
     for v in reversed(body["values"]):  # oldest first
-        start = datetime.strptime(v["datetime"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+        start = datetime.fromisoformat(v["datetime"]).replace(tzinfo=timezone.utc)  # daily bars have no time
         end = start + timedelta(minutes=minutes)
         if end <= now:  # closed candles only
             out.append({k: float(v[k]) for k in ("open", "high", "low", "close")} | {"end": end})
@@ -136,56 +137,132 @@ def status(symbol, h1, price):
     return "\n".join(lines)
 
 
+# ---- Gold: supply and demand zone, M15 confirmation, with the H1 trend ----
+def gold_signal(h1, m15):
+    s = signal(h1, m15)
+    if s and s[0] == "ZONE" and s[1] == trend(h1):
+        return s[1:]  # side, entry, stop, target
+
+
+# ---- EURUSD: first H1 close outside the 00:00-07:00 range, before 12:00 ----
+def london_breakout(h1, today):
+    """Return (candle_end, side, entry, stop, target) for today's first breakout, or None."""
+    day = [(c["end"] - timedelta(hours=1), c) for c in h1]
+    day = [(t.hour, c) for t, c in day if t.date() == today]
+    asia = [c for hour, c in day if hour < 7]
+    if not asia:
+        return None
+    high, low = max(c["high"] for c in asia), min(c["low"] for c in asia)
+    for hour, c in day:
+        if 7 <= hour < 12 and (c["close"] > high or c["close"] < low):
+            d = 1 if c["close"] > high else -1
+            entry, stop = c["close"], low if d == 1 else high
+            if (entry - stop) * d <= 0.0003:
+                return None  # stop too tight for the spread
+            return c["end"], "BUY" if d == 1 else "SELL", entry, stop, entry + REWARD * (entry - stop)
+    return None
+
+
+# ---- BTC: 50-day momentum on daily candles (rule in btc_rule.py) ----
+def word(d):
+    return "BUY" if d == 1 else "SELL"
+
+
+def price(symbol, value):
+    return f"{value:.{DECIMALS[symbol]}f}"
+
+
+def trade_text(title, symbol, side, entry, stop, target):
+    return (f"{title}\n{symbol.replace('/', '')} {side}\nEntry {price(symbol, entry)}\n"
+            f"Stop {price(symbol, stop)}\nTarget {price(symbol, target)}\n"
+            "Demo only. Skip it if price has already moved far from the entry.")
+
+
+def btc_line(pos):
+    if not pos:
+        return "BTC: no trade. Wait for a new daily signal."
+    d, entry, stop, since = pos
+    return (f"BTC: rule has been in a {word(d)} since {since:%d %b}, entry {price('BTC/USD', entry)}, "
+            f"stop {price('BTC/USD', stop)}. Do not chase it late.")
+
+
 def main():
     test = secret("TEST") == "1"
     now = datetime.now(timezone.utc)
-    report = []
+    weekday = now.weekday() < 5
     events = news()
-    hourly = not test and 25 <= now.minute < 30  # one 5-minute run per hour
-    for symbol, (start, stop_hour) in PAIRS.items():
-        in_hours = start <= now.hour < stop_hour and (now.weekday() < 5 or symbol == "BTC/USD")
-        if not (test or in_hours):
-            continue
+    hourly = not test and 7 <= now.hour < 21 and 25 <= now.minute < 30
+    first_five = 5 <= now.minute < 10
+    report = []
+
+    def near_news(currencies):
+        return any(c in currencies and abs(minutes_until(when, now)) <= PAUSE for when, c, _ in events or [])
+
+    def warning(currencies):
+        if events is None:
+            return "\nNews check failed: check the calendar yourself."
+        return "\nHIGH-IMPACT NEWS is close: consider skipping." if near_news(currencies) else ""
+
+    # Gold
+    start, end = PAIRS["XAU/USD"]
+    in_hours = weekday and start <= now.hour < end
+    if test or (in_hours and (now.minute % 15 < 5 or hourly)):
         try:
-            h1 = candles(symbol, "1h", 60)
-            m5 = candles(symbol, "5min", 5)
+            h1, m15 = candles("XAU/USD", "1h", 60), candles("XAU/USD", "15min", 15)
+            fresh = in_hours and now - m15[-1]["end"] < timedelta(minutes=5)
+            s = gold_signal(h1, m15) if fresh and not near_news(("USD",)) else None
+            if s:
+                send(trade_text("GOLD supply/demand (M15)", "XAU/USD", *s)
+                     + ("\nNews check failed: check the calendar yourself." if events is None else ""))
+            if test or hourly:
+                report.append(status("XAU/USD", h1, m15[-1]["close"]))
+            print("gold", s)
         except Exception as e:
-            report.append(f"{symbol}: ERROR {e}")
+            report.append(f"XAU/USD: ERROR {e}")
             print(report[-1])
-            continue
-        if test:
-            report.append(f"{symbol}: data OK")
-        if not in_hours or len(h1) < 60 or not m5:
-            continue
-        if hourly:
-            report.append(status(symbol, h1, m5[-1]["close"]))
-        # ignore old candles so a signal is not stale
-        if now - m5[-1]["end"] >= timedelta(minutes=5):
-            continue
-        if any(c in CURRENCIES[symbol] and abs(minutes_until(when, now)) <= PAUSE
-               for when, c, _ in events or []):
-            print(symbol, "paused for news")
-            continue
-        s = signal(h1, m5)
-        if s:
-            kind, side, entry, sl, tp = s
-            p = DECIMALS[symbol]
-            send(f"{symbol.replace('/', '')} {side} M5 {kind}\n"
-                 f"Entry {entry:.{p}f}\nStop {sl:.{p}f}\nTarget {tp:.{p}f}\n"
-                 f"Check your MT5 chart before trading."
-                 + ("\nNews check failed: check the calendar yourself." if events is None else ""))
-        print(symbol, s)
-        time.sleep(1)
+
+    # EURUSD
+    if test or (weekday and first_five and now.hour in (8, 9, 10, 11, 12, 17)) or (hourly and weekday and now.hour < 17):
+        try:
+            h1 = candles("EUR/USD", "1h", 60)
+            found = london_breakout(h1, now.date())
+            if first_five and not test and found:
+                if now.hour == 17:
+                    send("EURUSD: if today's breakout trade is still open, close it now.")
+                elif now - found[0] < timedelta(minutes=15):
+                    send(trade_text("EURUSD London breakout. Close by 17:00 if still open.", "EUR/USD", *found[1:])
+                         + warning(("USD", "EUR")))
+            if test or hourly:
+                state = f"today's signal was {found[1]} at {found[0]:%H:%M}" if found else "no breakout signal yet today"
+                report.append(f"EURUSD {price('EUR/USD', h1[-1]['close'])}: {state}")
+        except Exception as e:
+            report.append(f"EUR/USD: ERROR {e}")
+            print(report[-1])
+
+    # BTC
+    daily_check = now.hour == 0 and first_five
+    if test or daily_check or (hourly and now.hour in (7, 12, 18)):
+        try:
+            d1 = candles("BTC/USD", "1day", 1440)
+            _, pos, event = replay(d1)
+            if daily_check and not test and event:
+                d, closed = event
+                close = f"First CLOSE your {word(closed)} trade if it is still open.\n" if closed else ""
+                send(f"BTC daily momentum\n{close}BTCUSD {word(d)}\nEntry {price('BTC/USD', pos[1])}\n"
+                     f"Stop {price('BTC/USD', pos[2])}\nNo target: hold until the stop or my next BTC message.\n"
+                     "Use a very small lot, demo only." + warning(("USD",)))
+            if test or hourly:
+                report.append(btc_line(pos))
+        except Exception as e:
+            report.append(f"BTC/USD: ERROR {e}")
+            print(report[-1])
+
     if hourly and report:
         soon = [f"NEWS {w:%H:%M}: {c} {t}" for w, c, t in events or [] if 0 < minutes_until(w, now) <= 120]
         send("Hourly update\n\n" + "\n\n".join(report + soon))
     if test:
-        if events is None:
-            report.append("News: ERROR, calendar not reached")
-        else:
-            report.append(f"News: OK, {len(events)} high-impact events this week")
-            report += [f"{w:%a %d %b %H:%M} {c} {t}" for w, c, t in events if w > now][:5]
-        send("Bot connected.\n" + "\n".join(report))
+        report.append("News: ERROR, calendar not reached" if events is None else "News: OK")
+        send("Bot connected. New rules are on.\n\n" + "\n\n".join(report))
 
 
 if __name__ == "__main__":
