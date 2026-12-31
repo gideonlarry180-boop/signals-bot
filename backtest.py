@@ -1,5 +1,5 @@
 """Replay the live bot's rules on past prices. Sends nothing and places no trades."""
-import bisect, json, time, urllib.parse, urllib.request
+import bisect, json, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
 import bot
 
@@ -13,8 +13,18 @@ def history(symbol, interval, minutes, pages):
              "timezone": "UTC", "apikey": bot.secret("TD_KEY")}
         if end:
             q["end_date"] = end
-        with urllib.request.urlopen("https://api.twelvedata.com/time_series?" + urllib.parse.urlencode(q), timeout=60) as r:
-            body = json.load(r)
+        url = "https://api.twelvedata.com/time_series?" + urllib.parse.urlencode(q)
+        for attempt in range(5):
+            try:
+                with urllib.request.urlopen(url, timeout=60) as r:
+                    body = json.load(r)
+                break
+            except urllib.error.HTTPError as e:
+                message = e.read().decode()[:300]
+                print("limit:", message)
+                if e.code != 429 or "for the day" in message or attempt == 4:
+                    raise
+                time.sleep(70)  # the live bot shares the per-minute limit
         time.sleep(12)  # stay inside the free plan's per-minute limit
         if "values" not in body:
             print(symbol, interval, "stopped:", body.get("message"))
