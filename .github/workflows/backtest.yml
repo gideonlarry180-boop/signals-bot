@@ -4,7 +4,7 @@ on:
     inputs:
       script:
         type: choice
-        options: [backtest.py, research.py]
+        options: [backtest.py, research.py, backtest_m15.py]
         default: backtest.py
 permissions:
   contents: read
