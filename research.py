@@ -210,4 +210,5 @@ def main():
             report(name, trades, c[0]["end"], c[-1]["end"])
 
 
-main()
+if __name__ == "__main__":
+    main()
