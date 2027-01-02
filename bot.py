@@ -1,6 +1,7 @@
 import json, os, time, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
 from btc_rule import replay
+import btc_day
 import smc
 
 # Trading hours in UTC (same as Ghana time). Edit if you like.
@@ -169,6 +170,25 @@ def btc_line(pos):
             f"stop {price('BTC/USD', stop)}. Do not chase it late.")
 
 
+def btc_day_signal(m15, h1, d1, today):
+    """Today's first BTC day trade from btc_day.py, or None."""
+    day = [c for c in m15 if (c["end"] - btc_day.M15).date() == today]
+    before = [c for c in d1 if (c["end"] - timedelta(days=1)).date() < today][-14:]
+    if not day or len(before) < 14:
+        return None
+    average, value = {}, h1[0]["close"]
+    for c in h1:
+        value += (c["close"] - value) * 2 / 51
+        average[c["end"]] = value
+
+    def above_ema(c):
+        done = [end for end in average if end <= c["end"]]
+        return c["close"] > average[max(done)]
+
+    atr14 = sum(c["high"] - c["low"] for c in before) / 14
+    return btc_day.first_signal(day, above_ema, before[-1]["high"], before[-1]["low"], atr14)
+
+
 def us100_line(pos):
     if not pos or pos[0] != 1:
         return "US100: no buy now. Wait for a new daily signal."
@@ -249,6 +269,23 @@ def main():
                 report.append(btc_line(pos))
         except Exception as e:
             report.append(f"BTC/USD: ERROR {e}")
+            print(report[-1])
+
+    # BTC day trade (practice), every day
+    if not test and now.hour == 23 and 50 <= now.minute < 55:
+        send("BTC DAY TRADE: if today's practice trade is still open, close it now.")
+    if test or (7 <= now.hour < 20 and now.minute % 15 < 5):
+        try:
+            m15 = candles("BTC/USD", "15min", 15)
+            found = btc_day_signal(m15, candles("BTC/USD", "1h", 60), candles("BTC/USD", "1day", 1440), now.date())
+            if found and not test and now - found[0] < timedelta(minutes=5):
+                send(trade_text(f"PRACTICE (weak rule): BTC day trade, {found[1]} breakout. Close by 23:50.",
+                                "BTC/USD", *found[2:]) + warning(("USD",)))
+            if test:
+                report.append(f"BTC day trade: {found[2]} signal at {found[0]:%H:%M}" if found
+                              else "BTC day trade: no signal yet today")
+        except Exception as e:
+            report.append(f"BTC day trade: ERROR {e}")
             print(report[-1])
 
     if hourly and report:
