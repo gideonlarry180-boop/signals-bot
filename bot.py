@@ -1,6 +1,7 @@
 import json, os, time, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
 from btc_rule import replay
+import smc
 
 # Trading hours in UTC (same as Ghana time). Edit if you like.
 PAIRS = {"XAU/USD": (7, 17), "EUR/USD": (7, 16), "BTC/USD": (12, 21)}
@@ -137,11 +138,12 @@ def status(symbol, h1, price):
     return "\n".join(lines)
 
 
-# ---- Gold: supply and demand zone, M15 confirmation, with the H1 trend ----
+# ---- Gold: liquidity sweep, then change of character (smc.py), with the H1 trend ----
 def gold_signal(h1, m15):
-    s = signal(h1, m15)
-    if s and s[0] == "ZONE" and s[1] == trend(h1):
-        return s[1:]  # side, entry, stop, target
+    """Return (side, entry, stop, target) if the last closed M15 candle confirms a sweep."""
+    for i, side, entry, stop, target in smc.setups(m15, retest=False, reward=REWARD):
+        if i == len(m15) - 1 and side == trend(h1) and abs(entry - stop) > 0.9:  # stop wider than 3x spread
+            return side, entry, stop, target
 
 
 # ---- EURUSD: first H1 close outside the 00:00-07:00 range, before 12:00 ----
@@ -212,7 +214,7 @@ def main():
             fresh = in_hours and now - m15[-1]["end"] < timedelta(minutes=5)
             s = gold_signal(h1, m15) if fresh and not near_news(("USD",)) else None
             if s:
-                send(trade_text("GOLD supply/demand (M15)", "XAU/USD", *s)
+                send(trade_text("GOLD liquidity sweep + CHoCH (M15). Skip if a gold trade is still open.", "XAU/USD", *s)
                      + ("\nNews check failed: check the calendar yourself." if events is None else ""))
             if test or hourly:
                 report.append(status("XAU/USD", h1, m15[-1]["close"]))
