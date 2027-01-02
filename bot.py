@@ -4,10 +4,10 @@ from btc_rule import replay
 import smc
 
 # Trading hours in UTC (same as Ghana time). Edit if you like.
-PAIRS = {"XAU/USD": (7, 17), "EUR/USD": (7, 16), "BTC/USD": (12, 21)}
-DECIMALS = {"XAU/USD": 2, "EUR/USD": 5, "BTC/USD": 2}
+PAIRS = {"XAU/USD": (7, 17), "BTC/USD": (12, 21)}
+DECIMALS = {"XAU/USD": 2, "QQQ": 2, "BTC/USD": 2}
 REWARD = 2.0  # target = 2 x risk
-CURRENCIES = {"XAU/USD": ("USD",), "EUR/USD": ("USD", "EUR"), "BTC/USD": ("USD",)}
+CURRENCIES = {"XAU/USD": ("USD",), "QQQ": ("USD",), "BTC/USD": ("USD",)}
 NEWS_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
 PAUSE = 30  # minutes with no signals before and after high-impact news
 
@@ -40,13 +40,13 @@ def candles(symbol, interval, minutes):
 
 
 def news():
-    """This week's high-impact USD and EUR events, or None if the calendar fails."""
+    """This week's high-impact USD events, or None if the calendar fails."""
     try:
         request = urllib.request.Request(NEWS_URL, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(request, timeout=30) as r:
             rows = json.load(r)
         events = [(datetime.fromisoformat(x["date"]).astimezone(timezone.utc), x["country"], x["title"])
-                  for x in rows if x["impact"] == "High" and x["country"] in ("USD", "EUR")]
+                  for x in rows if x["impact"] == "High" and x["country"] == "USD"]
         return sorted(events)
     except Exception as e:
         print("news ERROR", e)
@@ -146,25 +146,6 @@ def gold_signal(h1, m15):
             return side, entry, stop, target
 
 
-# ---- EURUSD: first H1 close outside the 00:00-07:00 range, before 12:00 ----
-def london_breakout(h1, today):
-    """Return (candle_end, side, entry, stop, target) for today's first breakout, or None."""
-    day = [(c["end"] - timedelta(hours=1), c) for c in h1]
-    day = [(t.hour, c) for t, c in day if t.date() == today]
-    asia = [c for hour, c in day if hour < 7]
-    if not asia:
-        return None
-    high, low = max(c["high"] for c in asia), min(c["low"] for c in asia)
-    for hour, c in day:
-        if 7 <= hour < 12 and (c["close"] > high or c["close"] < low):
-            d = 1 if c["close"] > high else -1
-            entry, stop = c["close"], low if d == 1 else high
-            if (entry - stop) * d <= 0.0003:
-                return None  # stop too tight for the spread
-            return c["end"], "BUY" if d == 1 else "SELL", entry, stop, entry + REWARD * (entry - stop)
-    return None
-
-
 # ---- BTC: 50-day momentum on daily candles (rule in btc_rule.py) ----
 def word(d):
     return "BUY" if d == 1 else "SELL"
@@ -186,6 +167,12 @@ def btc_line(pos):
     d, entry, stop, since = pos
     return (f"BTC: rule has been in a {word(d)} since {since:%d %b}, entry {price('BTC/USD', entry)}, "
             f"stop {price('BTC/USD', stop)}. Do not chase it late.")
+
+
+def us100_line(pos):
+    if not pos or pos[0] != 1:
+        return "US100: no buy now. Wait for a new daily signal."
+    return f"US100: rule has been in a BUY since {pos[3]:%d %b}. Do not chase it late."
 
 
 def main():
@@ -223,22 +210,27 @@ def main():
             report.append(f"XAU/USD: ERROR {e}")
             print(report[-1])
 
-    # EURUSD
-    if test or (weekday and first_five and now.hour in (8, 9, 10, 11, 12, 17)) or (hourly and weekday and now.hour < 17):
+    # US100 (Nasdaq-100): same 50-day momentum rule, BUY only, read from QQQ daily candles
+    us_check = weekday and now.hour == 8 and first_five
+    if test or us_check or (hourly and now.hour in (7, 12, 18)):
         try:
-            h1 = candles("EUR/USD", "1h", 60)
-            found = london_breakout(h1, now.date())
-            if first_five and not test and found:
-                if now.hour == 17:
-                    send("EURUSD: if today's breakout trade is still open, close it now.")
-                elif now - found[0] < timedelta(minutes=15):
-                    send(trade_text("EURUSD London breakout. Close by 17:00 if still open.", "EUR/USD", *found[1:])
-                         + warning(("USD", "EUR")))
+            d1 = candles("QQQ", "1day", 1440)
+            _, pos, event = replay(d1)
+            # a candle older than this was already reported (US holiday)
+            new = now - d1[-1]["end"] < timedelta(hours=60 if now.weekday() == 0 else 24)
+            if us_check and not test and event and new:
+                d, closed = event
+                if d == 1:
+                    away = 100 * (pos[1] - pos[2]) / pos[1]
+                    send(f"US100 daily momentum\nUS100 BUY\nSet the stop {away:.1f}% below your entry.\n"
+                         "No target: hold until the stop or my CLOSE message.\n"
+                         "Use a very small lot, demo only." + warning(("USD",)))
+                elif closed == 1:
+                    send("US100: CLOSE your buy if it is still open. Do not sell.")
             if test or hourly:
-                state = f"today's signal was {found[1]} at {found[0]:%H:%M}" if found else "no breakout signal yet today"
-                report.append(f"EURUSD {price('EUR/USD', h1[-1]['close'])}: {state}")
+                report.append(us100_line(pos))
         except Exception as e:
-            report.append(f"EUR/USD: ERROR {e}")
+            report.append(f"US100: ERROR {e}")
             print(report[-1])
 
     # BTC

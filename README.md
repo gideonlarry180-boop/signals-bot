@@ -10,7 +10,7 @@ Pressing **Run workflow** by hand (mode `test`) sends a "Bot connected" check.
 | Pair | Rule | When |
 |---|---|---|
 | XAUUSD | M15 liquidity sweep + change of character, with H1 trend (`smc.py`) | 07:00-17:00 Mon-Fri, paused around news |
-| EURUSD | First H1 close outside the 00:00-07:00 range; stop other side, target 2R | signals 08:00-12:00, close by 17:00 |
+| US100 | Buy only: 50-day momentum on QQQ daily candles, stop 2x ATR as a % of entry | checked 08:05 Mon-Fri |
 | BTCUSD | 50-day momentum on daily candles, stop 2x ATR, exit on stop, reverse on direction change | checked 00:05 daily |
 
 Hourly updates run 07:00-21:00 (BTC status at 07, 12 and 18). These rules are weak or unproven: demo only.
